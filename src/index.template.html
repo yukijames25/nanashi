@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nanashi — 名前を伏せて AI に聞く</title>
+<style>
+  :root { --paper:#fbfaf6; --ink:#1d2327; --sub:#5f6a70; --line:#dcd8ce; --ok:#2f8f6b; --warn:#d1492e; --accent:#6b4fa0; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:"Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif; line-height:1.6; }
+  header { padding:18px 20px 8px; max-width:1200px; margin:0 auto; }
+  h1 { margin:0; font-size:24px; } h1 span { color:var(--accent); }
+  .lead { color:var(--sub); margin:4px 0 0; font-size:14px; }
+  .safe { display:inline-block; margin-top:6px; font-size:13px; background:#e9f5ef; color:var(--ok); border:1px solid #bfe3d0; border-radius:6px; padding:2px 8px; }
+  main { max-width:1200px; margin:0 auto; padding:8px 20px 40px; display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  section { background:#fff; border:2px solid var(--line); border-radius:12px; padding:14px; }
+  section.wide { grid-column:1 / -1; }
+  h2 { font-size:17px; margin:0 0 6px; } h2 b { display:inline-block; width:26px; height:26px; border-radius:50%; background:var(--ink); color:#fff; text-align:center; font-size:15px; line-height:26px; margin-right:6px; }
+  textarea { width:100%; min-height:150px; font:inherit; font-size:15px; padding:8px; border:1px solid var(--line); border-radius:8px; resize:vertical; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  button { font:inherit; font-weight:700; padding:7px 14px; border-radius:8px; border:2px solid var(--ink); background:var(--ink); color:#fff; cursor:pointer; }
+  button.sub { background:#fff; color:var(--ink); }
+  select { font:inherit; padding:5px; }
+  .hint { font-size:13px; color:var(--sub); margin:4px 0; }
+  .warn { color:var(--warn); font-weight:700; }
+  .okmsg { color:var(--ok); font-weight:700; }
+  table { border-collapse:collapse; width:100%; font-size:14px; margin-top:6px; } td, th { border:1px solid var(--line); padding:4px 6px; text-align:left; }
+  @media (max-width:800px) { main { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>nanashi <span>名前を伏せて AI に聞く</span></h1>
+  <p class="lead">名簿を貼ると、文章の中の名前（姓だけ・名だけ・ひらがな・「さん」「くん」つきも）と、電話・メール・住所の番地・マイナンバーなどを「児童A」「〔電話1〕」に置き換えます。AI の回答を貼ると元に戻します。</p>
+  <span class="safe">このページはネットにつながりません（通信を禁止する設定済み）。名簿も文章もこの画面の中だけで処理し、保存もしません。</span>
+</header>
+<main>
+  <section>
+    <h2><b>1</b>名簿を貼る</h2>
+    <p class="hint">1行に1人。「氏名,ふりがな,呼び名」の順（ふりがな・呼び名はなくても可）。Excel から列をコピーして貼っても使えます。姓と名の間には空白を入れてください。</p>
+    <textarea id="roster" placeholder="山田 太郎,やまだ たろう,たろちゃん&#10;佐藤 花子,さとう はなこ"></textarea>
+    <div class="row">置き換える呼び方：
+      <select id="labelWord"><option>児童</option><option>生徒</option><option>利用者</option><option>患者</option><option>お客様</option><option>職員</option></select>
+      <label><input type="checkbox" id="keepDates"> 生年月日も残す</label>
+    </div>
+    <p class="hint" id="rosterInfo"></p>
+  </section>
+  <section>
+    <h2><b>2</b>AI に聞きたい文章を貼る</h2>
+    <textarea id="input" placeholder="例：山田太郎さんは運動会でリーダーとして学級をまとめました。通知表の所見の文にしてください。"></textarea>
+    <div class="row"><button id="doMask">名前を伏せる</button></div>
+  </section>
+  <section class="wide">
+    <h2><b>3</b>伏せた文章（これを AI に貼る）</h2>
+    <textarea id="masked" readonly></textarea>
+    <div class="row"><button id="copyMasked" class="sub">コピー</button><span id="check"></span></div>
+    <div id="mapWrap"></div>
+  </section>
+  <section class="wide">
+    <h2><b>4</b>AI の回答を貼って、元に戻す</h2>
+    <p class="hint">AI が「児童A」などをそのまま使って答えた文を貼ってください。このページを閉じると対応表は消えます（保存しないため）。</p>
+    <textarea id="answer"></textarea>
+    <div class="row"><button id="doRestore">元に戻す</button></div>
+    <textarea id="restored" readonly></textarea>
+    <div class="row"><button id="copyRestored" class="sub">コピー</button><span id="restoreInfo"></span></div>
+  </section>
+</main>
+<script id="core">
+/*CORE*/
+</script>
+<script>
+(function () {
+  var last = null;
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function copy(id) { var t = $(id); t.select(); try { document.execCommand('copy'); } catch (e) {} }
+  $('roster').addEventListener('input', function () {
+    var p = Nanashi.parseRoster($('roster').value);
+    var noSpace = p.filter(function (x) { return x.name.indexOf(' ') < 0; }).map(function (x) { return x.name; });
+    $('rosterInfo').innerHTML = p.length + ' 人を読み込みました。' + (noSpace.length ? '<span class="warn">姓と名の間に空白がない名前があります（' + esc(noSpace.slice(0, 5).join('、')) + '）。この人は「姓だけ」「名だけ」を見つけられません。</span>' : '');
+  });
+  $('doMask').addEventListener('click', function () {
+    last = Nanashi.mask($('input').value, $('roster').value, { labelWord: $('labelWord').value, keepDates: $('keepDates').checked });
+    $('masked').value = last.text;
+    var left = Nanashi.leftovers(last.text, $('roster').value);
+    var msg = left.length ? '<span class="warn">名簿の名前かもしれない文字が残っています：' + esc(left.join('、')) + '。普通の言葉かもしれませんが、目で確かめ、名前なら手で直してから貼ってください。</span>' : '<span class="okmsg">名簿の人の名前らしいものは見つかりませんでした。</span>';
+    msg += ' <span class="hint">名簿にない人（保護者・きょうだい・先生）の名前は伏せません。' + (last.family ? '名簿の姓に続く名前は〔家族〕として伏せました。' : '') + '最後は必ず目で確かめてください。</span>';
+    if (last.warnings.length) msg += ' <span class="warn">同じ姓の人が複数いるため、姓だけの呼び方は〔姓が同じ人が複数〕にしました。必要なら名前まで書いてください。</span>';
+    $('check').innerHTML = msg;
+    var rows = last.map.map(function (m) { return '<tr><td>' + esc(m.label) + '</td><td>' + esc(m.originals.join('、')) + '</td><td>' + esc(m.kind) + '</td></tr>'; }).join('');
+    $('mapWrap').innerHTML = rows ? '<table><tr><th>置き換えた後</th><th>元の表記（この画面の中だけ）</th><th>種類</th></tr>' + rows + '</table>' : '';
+  });
+  $('doRestore').addEventListener('click', function () {
+    if (!last) { $('restoreInfo').innerHTML = '<span class="warn">先に「名前を伏せる」を押してください。</span>'; return; }
+    var r = Nanashi.restore($('answer').value, last);
+    $('restored').value = r.text;
+    $('restoreInfo').innerHTML = r.unresolved.length ? '<span class="warn">戻せなかった印があります：' + esc(r.unresolved.join('、')) + '</span>' : '<span class="okmsg">元に戻しました。内容は必ず自分で確かめてください。</span>';
+  });
+  $('copyMasked').addEventListener('click', function () { copy('masked'); });
+  $('copyRestored').addEventListener('click', function () { copy('restored'); });
+})();
+</script>
+</body>
+</html>
