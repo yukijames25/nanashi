@@ -16,6 +16,8 @@ published: true
 
 https://github.com/yukijames25/nanashi
 
+ブラウザですぐ試せます：https://yukijames25.github.io/nanashi/
+
 ## できること
 
 1枚の HTML をダブルクリックで開き、名簿を貼ります。そのあと、AI に聞きたい文章を貼って「名前を伏せる」を押します。
